@@ -3,9 +3,7 @@ from langfuse import get_client
 from rag_llmops.llm import generate_text
 from rag_llmops.prompts import ESCAPE_PHRASE, build_prompt
 from rag_llmops.retrieval import (
-    load_retriever,
     retrieve,
-    load_index,
     route_chapters,
     build_retriever,
 )
@@ -23,7 +21,6 @@ def generate_answer(
     index=None,
     qdrant_location: str = None,
     collection_name: str = None,
-    embedding_model_name: str = None,
     top_k: int = 5,
     top_chapters: int = 2,
     route_pool: int = 30,

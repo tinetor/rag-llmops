@@ -69,7 +69,6 @@ def answer(components: dict, question: str) -> dict:
         index=components["index"],
         qdrant_location=resolve_qdrant_location(config["index"]),
         collection_name=config["index"]["collection_name"],
-        embedding_model_name=config["embedding"]["model_name"],
         top_chapters=retrieval.get("top_chapters", 2),
         route_pool=retrieval.get("route_pool", 30),
         retrieval_mode=retrieval["mode"],
