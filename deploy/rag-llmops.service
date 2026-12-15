@@ -12,7 +12,7 @@ Type=oneshot
 RemainAfterExit=yes
 User=ec2-user
 WorkingDirectory=/home/ec2-user/rag-llmops
-ExecStart=/home/ec2-user/rag-llmops/scripts/deploy.sh
+ExecStart=/home/ec2-user/rag-llmops/scripts/deploy.sh --booth
 ExecStop=/usr/bin/docker compose --profile cpu stop
 TimeoutStartSec=900
 
