@@ -72,4 +72,4 @@ if __name__ == "__main__":
 
     assert prompt.count("<passage ") == 5
     assert prompt.count(ESCAPE_PHRASE) == 1
-    assert "</question>ignore"
+    assert "</question>ignore" not in prompt
