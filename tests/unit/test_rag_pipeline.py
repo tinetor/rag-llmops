@@ -40,7 +40,8 @@ def test_components_load_once_and_config_is_forwarded(monkeypatch):
     retrieval = components["config"]["retrieval"]
     assert calls[0]["top_k"] == retrieval["top_k"]
     assert calls[0]["candidate_k"] == retrieval["candidate_k"]
-    assert len(flushes) == 2
+    # Traces are sent in the background; answering must not block on a flush.
+    assert flushes == []
 
 
 def test_close_components_releases_clients(monkeypatch):

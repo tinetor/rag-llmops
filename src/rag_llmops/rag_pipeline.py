@@ -76,9 +76,6 @@ def answer(components: dict, question: str) -> dict:
         candidate_k=retrieval["candidate_k"],
     )
 
-    # Flush pending Langfuse traces before returning.
-    get_langfuse_client().flush()
-
     return result
 
 
