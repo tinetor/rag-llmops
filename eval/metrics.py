@@ -26,14 +26,14 @@ def article_recall_evaluator(*, output, expected_output, **kwargs):
         map(str, (expected_output or {}).get("articles", []))
     )
     retrieved = set(output["retrieved_articles"])
-    found = expected & retrieved
-    missing = expected - retrieved
-
-    recall = len(found) / len(expected)     
     if not expected:
         raise ValueError(
             "Item has no expected articles; check the dataset."
         )
+
+    found = expected & retrieved
+    missing = expected - retrieved
+    recall = len(found) / len(expected)
 
     return Evaluation(
         name="article_recall",
