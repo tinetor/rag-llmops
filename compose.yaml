@@ -18,7 +18,7 @@ x-app: &app
     LANGFUSE_TRACING_ENVIRONMENT: ${LANGFUSE_TRACING_ENVIRONMENT:-production}
 services:
   qdrant:
-    image: qdrant/qdrant:v1.20.0
+    image: qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
@@ -29,7 +29,7 @@ services:
       retries: 20
 
   tei:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9.4@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d
     command: ["--model-id", "BAAI/bge-base-en-v1.5"]
     volumes:
       - tei_data:/data
@@ -43,7 +43,7 @@ services:
 
   llm-cpu:
     profiles: [cpu]
-    image: ghcr.io/ggml-org/llama.cpp:server
+    image: ghcr.io/ggml-org/llama.cpp:server-b13326@sha256:d7bc6cb6d0c55b20fa7e61fc2dc1398190b89e8911b9cac146fe2aee7a9efcbe
     command:
       - "-hf"
       - "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M"
@@ -69,7 +69,7 @@ services:
 
   vllm:
     profiles: [gpu]
-    image: vllm/vllm-openai:v0.33.0
+    image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
     command: ["--model", "Qwen/Qwen2.5-0.5B-Instruct", "--host", "0.0.0.0", "--port", "8000"]
     ipc: host
     environment:
