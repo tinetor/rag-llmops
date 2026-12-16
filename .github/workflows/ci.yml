@@ -49,19 +49,29 @@ jobs:
         run: pytest -v
 
   docker-image:
-    name: Build and check the Docker image
+    name: Build, check and publish the images
+    # Runs after the code tests, so the image it pushes is the one it tested.
+    needs: [unit-tests, ui-tests]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      API_IMAGE: ghcr.io/${{ github.repository }}
+      UI_IMAGE: ghcr.io/${{ github.repository }}-ui
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v6
 
       - uses: docker/setup-buildx-action@v4
 
-      - name: Build the image (layers cached between runs)
+      - name: Build the API image (layers cached between runs)
         uses: docker/build-push-action@v7
         with:
           context: .
           load: true
           tags: rag-llmops:ci
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -80,46 +90,26 @@ jobs:
           context: frontend
           load: true
           tags: rag-llmops-ui:ci
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=ui
           cache-to: type=gha,scope=ui,mode=max
 
       - name: Smoke test - the UI module imports inside its image
         run: docker run --rm rag-llmops-ui:ci python -c "import app"
 
-  publish:
-    name: Publish the image to GHCR
-    needs: [unit-tests, ui-tests, docker-image]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v6
-
-      - uses: docker/setup-buildx-action@v4
-
+      # Publish on main only. The images pushed are the ones built and checked
+      # above, retagged: nothing is rebuilt, so the bytes are identical.
       - name: Log in to GHCR with the workflow token
+        if: env.PUBLISH == 'true'
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Build and push, tagged with the commit
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}:${{ github.sha }}
-            ghcr.io/${{ github.repository }}:latest
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-
-      - name: Build and push the UI image, tagged with the commit
-        uses: docker/build-push-action@v7
-        with:
-          context: frontend
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository }}-ui:${{ github.sha }}
-            ghcr.io/${{ github.repository }}-ui:latest
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=ui
+      - name: Push the tested images, tagged with the commit
+        if: env.PUBLISH == 'true'
+        run: |
+          for pair in "rag-llmops:ci $API_IMAGE" "rag-llmops-ui:ci $UI_IMAGE"; do
+            set -- $pair
+            for tag in "${{ github.sha }}" latest; do
+              docker tag "$1" "$2:$tag"
+              docker push "$2:$tag"
+            done
+          done
