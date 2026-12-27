@@ -19,6 +19,7 @@ def run_ingestion(config_path="configs/config.yaml"):
         chunk_size=config["chunking"]["chunk_size"],
         overlap_ratio=config["chunking"]["overlap_ratio"],
         strategy=config["chunking"]["strategy"],
+        include_preamble=config["chunking"].get("include_preamble", False),
     )
 
     index = build_index(

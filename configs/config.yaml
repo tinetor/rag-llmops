@@ -5,6 +5,9 @@ chunking:
   chunk_size: 180
   overlap_ratio: 0.1
   strategy: "article"
+  # Recitals are not binding and are left out of v1. They will come back
+  # as context linked to articles in the knowledge-graph version.
+  include_preamble: false
 
 embedding:
   backend: hf              # hf: in-process | tei: Text Embeddings Inference server
