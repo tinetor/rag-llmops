@@ -36,6 +36,16 @@ Each hypothesis is tested against the golden set as a Langfuse dataset experimen
 
 **Trade-offs.** Articles vary widely in length, so long articles are still split by size and a single chunk may hold only part of an article. Short articles produce small chunks with little context.
 
+### The recitals are not indexed in v1
+
+**Problem.** The preamble holds the 180 recitals: pages 1 to 44 of the PDF, and 347 of 800 chunks when it was indexed. Recitals explain why a rule exists but are not binding, and they have no article or chapter. With the chapter router on, they could never pass the chapter filter, yet they diluted the router's candidate pool; without the router, they took slots in the top 8 that never count as a hit on the golden set. Router and no-router experiments therefore compared different corpora.
+
+**Decision.** Leave the preamble out of the index (`chunking.include_preamble: false`). Both chunking strategies cut the text at the first article heading, so they index the same body of text.
+
+**Alternatives.** Give recitals a chapter of their own so the router can select them, with the recital number as the citation.
+
+**Trade-offs.** Questions about the purpose of a rule ("why is social scoring banned?") lose their best source. This is deliberate for v1: articles never refer to recitals and only a few recitals name an article, so the link between them is thematic, not textual. The planned knowledge-graph version will bring recitals back as non-binding context linked to the articles they explain.
+
 ### Embedding model: `BAAI/bge-base-en-v1.5`
 
 **Problem.** Lexical search misses passages that use different words from the question. "Who is responsible for ensuring compliance?" should find "Providers shall ensure that their AI systems...".
@@ -157,6 +167,6 @@ Every request is traced in Langfuse, with spans for routing, retrieval and gener
 ## Scope of v1
 
 - Questions and sources are in English.
-- Answers come from the articles of the regulation. Indexing the annexes is planned.
+- Answers come from the articles of the regulation. The recitals are left out until the knowledge-graph version; indexing the annexes is planned.
 - Retrieval is evaluated on a golden set of 23 questions with article labels. Out-of-scope and adversarial questions, MRR, and generation metrics are planned.
 - The deployment is a single instance. A GPU benchmark, an evaluation gate and an end-to-end stack test in CI, ECR with OIDC, and Terraform are the next infrastructure steps.

@@ -66,7 +66,7 @@ flowchart LR
 
 ## How it works
 
-**Ingestion.** The PDF is split at article headings first, then each article is split into chunks of up to 180 tokens with 10% overlap. No chunk crosses an article boundary, and each chunk carries its article, chapter and page numbers as metadata. Rebuilding the index drops and recreates the collection, so the job can be run again safely.
+**Ingestion.** The PDF is split at article headings first, then each article is split into chunks of up to 180 tokens with 10% overlap. The preamble (citations and recitals) is not indexed. No chunk crosses an article boundary, and each chunk carries its article, chapter and page numbers as metadata. Rebuilding the index drops and recreates the collection, so the job can be run again safely.
 
 **Query.**
 1. **Routing.** A dense search over the whole index returns 30 candidates. Each chapter is scored by its best candidate, and the top 2 chapters are kept.
@@ -74,7 +74,7 @@ flowchart LR
 3. **Generation.** The prompt separates the instructions, the passages and the question, escapes them, and tells the model to treat passages as data, cite articles and use the escape phrase `Not covered in the provided material.` when the passages do not answer the question.
 4. **Response.** The API returns the answer, a flag saying whether the model escaped, and the passages it used with their article, chapter and score.
 
-Scope of v1: questions in English, answered from the articles of the regulation. Indexing the annexes is on the roadmap.
+Scope of v1: questions in English, answered from the articles of the regulation. The recitals are left out on purpose (see [DESIGN.md](DESIGN.md)); indexing the annexes is on the roadmap.
 
 ## Measured numbers
 
@@ -84,7 +84,7 @@ All numbers are from the CPU deployment (`m7i-flex.large`, 2 vCPU, 8 GB RAM) wit
 |---|---|
 | API image | 184 MB compressed, no PyTorch |
 | Stack memory at idle | ~1.7 GB |
-| Indexed chunks | 800 |
+| Indexed chunks | 453 (articles only) |
 | Latency per question (p50 / p95) | TODO |
 | Article hit@8, golden set | TODO |
 | Article recall@8, golden set | TODO |

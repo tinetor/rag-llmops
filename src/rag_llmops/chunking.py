@@ -120,6 +120,7 @@ def _split_by_sentence(
     raw_docs: list,
     chunk_size: int,
     overlap_ratio: float,
+    include_preamble: bool = False,
 ) -> list:
     """Split each source page, preserving its original page boundaries."""
     full_text, page_ranges = _build_full_text(raw_docs)
@@ -131,9 +132,32 @@ def _split_by_sentence(
         chunk_overlap=int(chunk_size * overlap_ratio),
     )
 
+    # Text before the first article heading is the preamble (citations and
+    # recitals). Unless it is requested, it is cut out before splitting, so
+    # both strategies index the same body of text.
+    body_start = (
+        article_matches[0].start()
+        if article_matches and not include_preamble
+        else 0
+    )
+
     nodes = []
 
     for page, page_range in zip(raw_docs, page_ranges):
+        if page_range["end"] <= body_start:
+            continue
+
+        page_start = page_range["start"]
+
+        if page_start < body_start:
+            # The page where the preamble ends: keep only the body part.
+            cut = body_start - page_start
+            page = Document(
+                text=(page.text or "")[cut:],
+                metadata=dict(page.metadata),
+            )
+            page_start = body_start
+
         page_nodes = splitter.get_nodes_from_documents([page])
 
         for node in page_nodes:
@@ -148,8 +172,8 @@ def _split_by_sentence(
                 else len(node.text)
             )
 
-            global_start = page_range["start"] + local_start
-            global_end = page_range["start"] + local_end
+            global_start = page_start + local_start
+            global_end = page_start + local_end
 
             metadata = _metadata_for_range(
                 global_start,
@@ -171,8 +195,9 @@ def _split_by_article(
     raw_docs: list,
     chunk_size: int,
     overlap_ratio: float,
+    include_preamble: bool = False,
 ) -> list:
-    """Split the preamble and each article into separate segments."""
+    """Split each article (and the preamble, if requested) into segments."""
     full_text, page_ranges = _build_full_text(raw_docs)
     article_text, article_matches, article_text_end = _article_matches(
         full_text
@@ -185,7 +210,9 @@ def _split_by_article(
     segments = []
     first_start = article_matches[0].start()
 
-    if article_text[:first_start].strip():
+    # The preamble (citations and recitals) is not binding and has no
+    # article or chapter. It is left out unless explicitly requested.
+    if include_preamble and article_text[:first_start].strip():
         segments.append({
             "start": 0,
             "end": first_start,
@@ -280,8 +307,13 @@ def chunking(
     chunk_size: int = 1500,
     overlap_ratio: float = 0.1,
     strategy: str = "sentence",
+    include_preamble: bool = False,
 ) -> list:
-    """Split documents using sentence or article-aware chunking."""
+    """Split documents using sentence or article-aware chunking.
+
+    The preamble (citations and recitals) is excluded unless
+    include_preamble is True.
+    """
     if not 0 <= overlap_ratio < 1:
         raise ValueError("overlap_ratio must be between 0 and 1.")
 
@@ -293,6 +325,7 @@ def chunking(
             raw_text,
             chunk_size=chunk_size,
             overlap_ratio=overlap_ratio,
+            include_preamble=include_preamble,
         )
 
     if strategy == "article":
@@ -300,6 +333,7 @@ def chunking(
             raw_text,
             chunk_size=chunk_size,
             overlap_ratio=overlap_ratio,
+            include_preamble=include_preamble,
         )
 
     raise ValueError("Use 'sentence' or 'article'.")
