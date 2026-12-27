@@ -190,6 +190,8 @@ def main():
                 model=model,
                 tokenizer=tokenizer,
                 max_new_tokens=max_new_tokens,
+                backend=config["generation"].get("backend", "hf"),
+                model_name=config["generation"]["model_name"],
             )
 
             sources = result["sources"]
