@@ -19,6 +19,8 @@ retrieval:
   top_k: 8
   mode: hybrid
   candidate_k: 15
+  # Send the whole articles of the retrieved chunks, in text order.
+  whole_article: false
   use_router: True
   top_chapters: 2
   route_pool: 30

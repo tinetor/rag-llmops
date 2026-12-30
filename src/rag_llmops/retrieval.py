@@ -283,6 +283,70 @@ def load_retriever(
     )
 
 
+def whole_articles(
+    client: QdrantClient,
+    collection_name: str,
+    passages: list[dict],
+) -> list[dict]:
+    """Replace retrieved chunks with the whole articles they belong to.
+
+    One passage per article, its chunks in text order with the overlap
+    between them removed. Articles keep the order of their best chunk.
+    """
+    articles = []
+    for passage in passages:
+        if passage.get("article") is not None and passage["article"] not in articles:
+            articles.append(passage["article"])
+    if not articles:
+        return passages
+
+    points, offset = [], None
+    while True:
+        batch, offset = client.scroll(
+            collection_name=collection_name,
+            scroll_filter=models.Filter(must=[models.FieldCondition(
+                key="article", match=models.MatchAny(any=articles),
+            )]),
+            limit=256,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        points.extend(batch)
+        if offset is None:
+            break
+
+    chunks = {}
+    for point in points:
+        node_data = (point.payload or {}).get("_node_content")
+        if not node_data:
+            continue
+        if isinstance(node_data, str):
+            node_data = json.loads(node_data)
+        node = TextNode.from_dict(node_data)
+        chunks.setdefault(node.metadata.get("article"), []).append(node)
+
+    output = []
+    for article in articles:
+        best = next(p for p in passages if p.get("article") == article)
+        text, end = "", None
+        # With the "article" chunking strategy, offsets count from the start
+        # of the article, so they give the text order and the overlap.
+        for node in sorted(chunks.get(article, []), key=lambda n: n.start_char_idx or 0):
+            piece = node.get_content()
+            start = node.start_char_idx
+            if end is not None and start is not None and start < end:
+                piece = piece[end - start:]
+            elif text:
+                piece = "\n" + piece
+            text += piece
+            if node.end_char_idx is not None:
+                end = max(end or 0, node.end_char_idx)
+        output.append({**best, "text": text.strip() or best["text"]})
+
+    return output
+
+
 def retrieve( retriever,query: str) -> list[dict]:
     """Return retrieved text and metadata."""
     output = []
