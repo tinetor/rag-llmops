@@ -73,6 +73,7 @@ def answer(components: dict, question: str) -> dict:
         route_pool=retrieval.get("route_pool", 30),
         retrieval_mode=retrieval["mode"],
         candidate_k=retrieval["candidate_k"],
+        whole_article=retrieval.get("whole_article", False),
     )
 
     return result

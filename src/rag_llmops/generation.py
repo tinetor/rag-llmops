@@ -3,6 +3,8 @@ from langfuse import get_client
 from rag_llmops.llm import generate_text
 from rag_llmops.prompts import ESCAPE_PHRASE, build_prompt
 from rag_llmops.retrieval import (
+    get_client as get_qdrant_client,
+    whole_articles,
     retrieve,
     route_chapters,
     build_retriever,
@@ -26,6 +28,7 @@ def generate_answer(
     route_pool: int = 30,
     retrieval_mode: str = "dense",
     candidate_k: int = 20,
+    whole_article: bool = False,
 ) -> dict:
     langfuse = get_client()
     if model_name is None:
@@ -105,6 +108,13 @@ def generate_answer(
                 question_retriever,
                 question,
             )
+
+            if whole_article:
+                passages = whole_articles(
+                    get_qdrant_client(qdrant_location),
+                    collection_name,
+                    passages,
+                )
 
             retrieval_span.update(
                 output={

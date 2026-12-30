@@ -192,6 +192,9 @@ def main():
                 max_new_tokens=max_new_tokens,
                 backend=config["generation"].get("backend", "hf"),
                 model_name=config["generation"]["model_name"],
+                qdrant_location=qdrant_location,
+                collection_name=collection_name,
+                whole_article=retrieval_config.get("whole_article", False),
             )
 
             sources = result["sources"]
@@ -288,7 +291,8 @@ def main():
                     f"{'enabled' if args.route else 'disabled'}. "
                     f"Source dataset: {args.dataset}. "
                     f"Items selected: {len(items)}. "
-                    f"Max new tokens: {max_new_tokens}."
+                    f"Max new tokens: {max_new_tokens}. "
+                    f"Whole article: {retrieval_config.get('whole_article', False)}."
                 ),
                 task=generation_task,
                 evaluators=[article_hit_evaluator, article_recall_evaluator],
