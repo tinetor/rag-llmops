@@ -57,6 +57,54 @@ def _article_matches(text: str):
     )
 
 
+# Page header and footer lines of the Official Journal that can sit between
+# an article heading and its title when the heading ends a page.
+_PAGE_NOISE_RE = re.compile(r"^(EN )?OJ L, \d|^ELI: |^\d{1,3}/\d{1,3}$")
+_BODY_START_RE = re.compile(r"^(\d+\.|\([a-z]+\)|SECTION|CHAPTER)")
+
+
+def _article_titles(article_text: str, article_matches: list) -> dict:
+    """Map each article number to its title (the line after "Article N").
+
+    Chunks that start mid-article lose the heading, so the title is kept as
+    metadata: it states what the article covers and whom it applies to
+    (e.g. Article 100 covers fines on Union institutions only).
+    """
+    titles = {}
+
+    for i, match in enumerate(article_matches):
+        end = (
+            article_matches[i + 1].start()
+            if i + 1 < len(article_matches)
+            else len(article_text)
+        )
+        lines = [
+            line.strip()
+            for line in article_text[match.end():end].splitlines()
+        ]
+        lines = [
+            line for line in lines
+            if line and not _PAGE_NOISE_RE.match(line)
+        ]
+        if not lines:
+            continue
+
+        title = lines[0]
+        # A long title can wrap onto a second line that starts in lowercase.
+        for line in lines[1:3]:
+            if (
+                _BODY_START_RE.match(line)
+                or not line[:1].islower()
+                or title.endswith(".")
+            ):
+                break
+            title += " " + line
+
+        titles[int(match.group(1))] = title.rstrip("`'’ ")
+
+    return titles
+
+
 def _chapter_matches(text: str, article_text_end: int) -> list:
     """Find chapter headings (only before the annexes)."""
     return list(CHAPTER_RE.finditer(text[:article_text_end]))
@@ -124,8 +172,11 @@ def _split_by_sentence(
 ) -> list:
     """Split each source page, preserving its original page boundaries."""
     full_text, page_ranges = _build_full_text(raw_docs)
-    _, article_matches, article_text_end = _article_matches(full_text)
+    article_text, article_matches, article_text_end = _article_matches(
+        full_text
+    )
     chapter_matches = _chapter_matches(full_text, article_text_end)
+    titles = _article_titles(article_text, article_matches)
 
     splitter = SentenceSplitter(
         chunk_size=chunk_size,
@@ -185,6 +236,9 @@ def _split_by_sentence(
             )
 
             node.metadata.update(metadata)
+            node.metadata["article_title"] = titles.get(
+                node.metadata.get("article")
+            )
             node.excluded_embed_metadata_keys = list(node.metadata.keys())
             nodes.append(node)
 
@@ -203,6 +257,7 @@ def _split_by_article(
         full_text
     )
     chapter_matches = _chapter_matches(full_text, article_text_end)
+    titles = _article_titles(article_text, article_matches)
 
     if not article_matches:
         raise ValueError("No article headings detected. Check ARTICLE_RE.")
@@ -296,6 +351,9 @@ def _split_by_article(
             )
 
             node.metadata.update(metadata)
+            node.metadata["article_title"] = titles.get(
+                node.metadata.get("article")
+            )
             node.excluded_embed_metadata_keys = list(node.metadata.keys())
             nodes.append(node)
 

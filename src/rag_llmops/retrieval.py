@@ -295,6 +295,7 @@ def retrieve( retriever,query: str) -> list[dict]:
             {
                 "text": node.get_content(),
                 "article": metadata.get("article"),
+                "article_title": metadata.get("article_title"),
                 "chapter": metadata.get("chapter"),
                 "chapter_title": metadata.get("chapter_title"),
                 "score": result.score,

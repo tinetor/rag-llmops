@@ -23,6 +23,7 @@ class QueryRequest(BaseModel):
 class Source(BaseModel):
     text: str
     article: int | str | None = None
+    article_title: str | None = None
     chapter: int | str | None = None
     chapter_title: str | None = None
     score: float | None = None

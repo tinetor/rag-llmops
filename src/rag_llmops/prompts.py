@@ -38,9 +38,12 @@ def _safe(s) -> str:
 
 def build_prompt(question: str, passages: list[dict]) -> str:
     context = "\n".join(
-        f'<passage source="{_safe(p.get("article") or "unknown")}">'
-        f'{_safe(p["text"])}'
-        f'</passage>'
+        f'<passage source="{_safe(p.get("article") or "unknown")}"'
+        + (
+            f' title="{_safe(p["article_title"])}"'
+            if p.get("article_title") else ""
+        )
+        + f'>{_safe(p["text"])}</passage>'
         for p in passages
     )
 
