@@ -30,7 +30,7 @@ Each hypothesis is tested against the golden set as a Langfuse dataset experimen
 
 **Problem.** The regulation is structured into chapters, articles, paragraphs and points, and that structure carries legal meaning. Splitting by size alone can separate an obligation from its condition, cut a list of requirements in half, separate an exception from the rule it applies to, or mix two articles in one chunk.
 
-**Decision.** Split the text at article headings first, then split each article into chunks of up to 180 tokens with 10% overlap. Chapter headings are cut out so they do not end up in the previous article's last chunk. Every chunk carries its article, chapter and page numbers as metadata.
+**Decision.** Split the text at article headings first, then split each article into chunks of up to 180 tokens with 10% overlap. Chapter headings are cut out so they do not end up in the previous article's last chunk. Every chunk carries its article number and title, chapter and page numbers as metadata. The article title is shown to the model with each passage (not embedded): a chunk that starts mid-article otherwise loses the scope its title gives, which led the model to apply the fines for Union institutions (Article 100) to companies (Article 99).
 
 **Alternatives.** Fixed-size chunking over the whole text. It is still implemented (`strategy: sentence`), so the two can be compared on the same golden set.
 
