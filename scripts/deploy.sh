@@ -7,12 +7,29 @@
 #   scripts/deploy.sh --boot             restart what is already on this host
 #                                        (used by systemd; no GitHub, no pulls)
 #   SMOKE=1 scripts/deploy.sh [commit]   also ask one question end to end
+#
+# Host settings (not secrets) can live in /etc/rag-llmops.env, read here so
+# that manual runs and systemd behave the same:
+#   PROFILE      cpu (llama.cpp, default) or gpu (vLLM)
+#   SECRETS      ssm (AWS Parameter Store, default) or gcp (Secret Manager)
+#   LLM_MODEL    model served by vLLM, e.g. Qwen/Qwen3-4B-Instruct-2507
+#   LLM_MAX_LEN  vLLM context length (default 16384)
+#   LLM_DTYPE    vLLM weight type (default auto; half on a T4)
+#   AWS_REGION   region of the SSM parameters (default eu-north-1)
 set -euo pipefail
 
 # Everything runs inside main, so bash reads the whole script before running
 # it: checking out another commit replaces this file while it runs.
 main() {
+  if [ -f /etc/rag-llmops.env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /etc/rag-llmops.env
+    set +a
+  fi
+
   PROFILE="${PROFILE:-cpu}"
+  SECRETS="${SECRETS:-ssm}"
   REGION="${AWS_REGION:-eu-north-1}"
   SMOKE="${SMOKE:-0}"
 
@@ -30,14 +47,30 @@ main() {
     exit 1
   }
 
-  # Secrets live in SSM Parameter Store; the instance role can read them.
+  # Secrets live in the cloud's secret store; the machine's identity can read
+  # them, so nothing secret is written to disk.
+  #   ssm: SSM Parameter Store, /rag-llmops/langfuse/<name>, read by the instance role
+  #   gcp: Secret Manager, rag-llmops-langfuse-<name>, read by the VM service account
   get_param() {
-    aws ssm get-parameter --region "$REGION" --name "/rag-llmops/langfuse/$1" \
-      --with-decryption --query Parameter.Value --output text
+    case "$SECRETS" in
+      ssm)
+        aws ssm get-parameter --region "$REGION" --name "/rag-llmops/langfuse/$1" \
+          --with-decryption --query Parameter.Value --output text
+        ;;
+      gcp)
+        gcloud secrets versions access latest --secret "rag-llmops-langfuse-$1" --quiet
+        ;;
+      *)
+        echo "Unknown SECRETS=$SECRETS (use ssm or gcp)." >&2
+        exit 1
+        ;;
+    esac
   }
-  export LANGFUSE_PUBLIC_KEY="$(get_param public_key)"
-  export LANGFUSE_SECRET_KEY="$(get_param secret_key)"
-  export LANGFUSE_BASE_URL="$(get_param base_url)"
+  # Assigned before export: "export X=$(cmd)" would hide a failed read.
+  LANGFUSE_PUBLIC_KEY="$(get_param public_key)"
+  LANGFUSE_SECRET_KEY="$(get_param secret_key)"
+  LANGFUSE_BASE_URL="$(get_param base_url)"
+  export LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL
 
   # Files (compose.yaml, configs) and images always come from the same commit.
   if [ "$MODE" = "deploy" ]; then
@@ -81,12 +114,13 @@ main() {
       -d '{"question": "What is the purpose of this Regulation?"}')" \
       || show_logs_and_fail "Smoke test failed: the API did not answer."
 
+    # The Python code starts at column 0: indentation would be a syntax error.
     python3 -c '
-  import json, sys
-  body = json.load(sys.stdin)
-  assert body["answer"].strip(), "empty answer"
-  assert body["sources"], "no sources"
-  ' <<<"$response" || show_logs_and_fail "Smoke test failed: empty answer or no sources."
+import json, sys
+body = json.load(sys.stdin)
+assert body["answer"].strip(), "empty answer"
+assert body["sources"], "no sources"
+' <<<"$response" || show_logs_and_fail "Smoke test failed: empty answer or no sources."
     echo "Smoke test passed."
   fi
 }

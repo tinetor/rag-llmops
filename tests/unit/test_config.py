@@ -39,3 +39,18 @@ def test_local_location_opens_local_storage(tmp_path):
         assert client.get_collections().collections == []
     finally:
         client.close()
+
+
+def test_llm_model_env_overrides_the_model_name(monkeypatch):
+    monkeypatch.setenv("RAG_CONFIG_OVERLAY", "configs/config.docker.yaml")
+    monkeypatch.setenv("RAG_LLM_MODEL", "Qwen/Qwen3-4B-Instruct-2507")
+    config = load_config()
+    assert config["generation"]["model_name"] == "Qwen/Qwen3-4B-Instruct-2507"
+    # The overlay still applies.
+    assert config["generation"]["base_url"] == "http://llm:8000/v1"
+
+
+def test_empty_llm_model_env_keeps_the_config(monkeypatch):
+    monkeypatch.setenv("RAG_LLM_MODEL", "")
+    monkeypatch.delenv("RAG_CONFIG_OVERLAY", raising=False)
+    assert load_config()["generation"]["model_name"] == "Qwen/Qwen2.5-0.5B-Instruct"

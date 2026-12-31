@@ -1,0 +1,23 @@
+# Starts the RAG stack when the Google Cloud VM boots (GPU profile).
+# Settings come from /etc/rag-llmops.env (see scripts/deploy.sh).
+# Install (replace YOUR_USER with the user that owns ~/rag-llmops):
+#   sed "s/YOUR_USER/$USER/g" deploy/rag-llmops-gcp.service | sudo tee /etc/systemd/system/rag-llmops.service
+#   sudo systemctl daemon-reload && sudo systemctl enable rag-llmops
+[Unit]
+Description=RAG stack (Docker Compose, GPU)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/rag-llmops
+ExecStart=/home/YOUR_USER/rag-llmops/scripts/deploy.sh --boot
+ExecStop=/usr/bin/docker compose --profile gpu stop
+# The first start downloads the model weights.
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target

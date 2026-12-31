@@ -4,6 +4,10 @@ configs/config.yaml holds the defaults (local development, Colab). An
 environment can override part of it with an overlay file, named by the
 RAG_CONFIG_OVERLAY environment variable, that contains only what differs
 (for Docker: backends and service URLs).
+
+RAG_LLM_MODEL, when set, overrides generation.model_name. Compose passes the
+same value to the model server and to the app, so the model is chosen in one
+place and the name sent with each request matches the model being served.
 """
 
 import os
@@ -34,5 +38,9 @@ def load_config(config_path="configs/config.yaml") -> dict:
     overlay_path = os.getenv("RAG_CONFIG_OVERLAY")
     if overlay_path:
         config = _deep_merge(config, _read_yaml(overlay_path))
+
+    model_name = os.getenv("RAG_LLM_MODEL")
+    if model_name:
+        config = _deep_merge(config, {"generation": {"model_name": model_name}})
 
     return config

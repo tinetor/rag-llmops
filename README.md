@@ -113,9 +113,11 @@ curl -s -X POST http://localhost:8080/query \
 
 The interactive API docs are at http://localhost:8080/docs.
 
-On a machine with an NVIDIA GPU, use `--profile gpu` to serve the LLM with vLLM instead of llama.cpp.
+On a machine with an NVIDIA GPU, use `--profile gpu` to serve the LLM with vLLM instead of llama.cpp. `LLM_MODEL` chooses the model vLLM serves (the app sends the same name), for example `LLM_MODEL=Qwen/Qwen3-4B-Instruct-2507 docker compose --profile gpu up -d`.
 
 ## Deployment on AWS
+
+The same stack also runs on Google Cloud with a GPU (vLLM, Secret Manager, IAP): see [docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md). `scripts/deploy.sh` serves both; `SECRETS` and `PROFILE` in `/etc/rag-llmops.env` select the cloud's secret store and the model server.
 
 ### Delivery
 
@@ -138,7 +140,7 @@ flowchart LR
 | Deploy the latest image | `./scripts/deploy.sh` |
 | Deploy or roll back to a commit | `./scripts/deploy.sh <commit-sha>` |
 | Deploy and ask one question end to end | `SMOKE=1 ./scripts/deploy.sh` |
-| Rebuild the index | `docker compose run --rm ingestion` |
+| Rebuild the index | `APP_TAG=$(git rev-parse HEAD) docker compose run --rm ingestion` (without `APP_TAG`, Compose uses the `latest` image, which can be older than the deployed commit) |
 | Open the UI from a laptop | `aws ssm start-session --target <instance-id> --document-name AWS-StartPortForwardingSession --parameters "portNumber=7860,localPortNumber=7860"` |
 
 ### Security
@@ -230,7 +232,8 @@ configs/            Base config and Docker overlay
 eval/               Golden set and Langfuse evaluation scripts
 tests/              Unit and integration tests
 scripts/deploy.sh   Deploy script used on the server and at boot
-deploy/             systemd unit
+deploy/             systemd units (AWS, Google Cloud) and the GCP host settings example
+docs/               Google Cloud deployment guide
 compose.yaml        The whole stack, with cpu, gpu and tools profiles
 Dockerfile          API image (multi-stage, non-root)
 data/               Source PDF
