@@ -70,7 +70,7 @@ flowchart LR
 
 **Query.**
 1. **Routing.** A dense search over the whole index returns 30 candidates. Each chapter is scored by its best candidate, and the top 2 chapters are kept.
-2. **Retrieval.** Dense and BM25 search run inside those chapters, 15 candidates each, and their rankings are fused with Reciprocal Rank Fusion. The top 8 passages go to the prompt.
+2. **Retrieval.** Dense and BM25 search run inside those chapters, 15 candidates each, and Qdrant fuses their rankings with Reciprocal Rank Fusion in one query (BM25 is stored as sparse vectors at ingestion). The 8 best chunks decide which articles go to the prompt: each article is sent whole, in text order, as one passage with its title.
 3. **Generation.** The prompt separates the instructions, the passages and the question, escapes them, and tells the model to treat passages as data, cite articles and use the escape phrase `Not covered in the provided material.` when the passages do not answer the question.
 4. **Response.** The API returns the answer, a flag saying whether the model escaped, and the passages it used with their article, chapter and score.
 
@@ -178,13 +178,19 @@ The LLM is deliberately small: `Qwen2.5-0.5B-Instruct`, quantized to 4 bits on C
 
 - **Golden set.** 23 questions in `eval/golden_set.json`, each labeled with the articles that answer it. Some name the article ("What does Article 5 prohibit?"), others paraphrase it ("Which uses of AI are banned outright in the EU?").
 - **Experiments.** `eval/evaluate_retrieval.py` and `eval/evaluate_generation.py` run as Langfuse dataset experiments, so every run is stored and comparable.
-- **Metrics.** Article hit@8 (at least one expected article retrieved) and article recall@8 (fraction of expected articles retrieved).
+- **Metrics.** Article hit@8 (at least one expected article retrieved) and article recall@8 (fraction of expected articles retrieved) for retrieval; an LLM judge (Claude Haiku) that scores the share of the reference answer's essential claims present in the answer, for generation.
 
-| Experiment | Hit@8 | Recall@8 |
-|---|---|---|
-| Dense only | TODO | TODO |
-| Hybrid (dense + BM25) | TODO | TODO |
-| Hybrid + chapter router (default) | TODO | TODO |
+Results on the 100-question v2 dataset (Langfuse), with the default setup (hybrid retrieval inside Qdrant, chapter router, whole articles, the prompt in `prompts.py`). Retrieval: **hit@8 0.95, recall@8 0.85**.
+
+| Generator | Correctness |
+|---|---|
+| Qwen2.5 1.5B, chunks instead of whole articles | 0.44 |
+| Qwen2.5 1.5B | 0.53 |
+| Qwen3 1.7B | 0.55 |
+| Qwen3 4B Instruct-2507 | 0.71 |
+| Claude Haiku 5.5 (API) | 0.78 |
+
+How these numbers were reached, what changed them and what did not, and the mistakes along the way (an LLM-generated reference set that was too vague, a judge that hid differences between models) are in [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ## Observability
 

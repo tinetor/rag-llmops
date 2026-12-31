@@ -18,10 +18,10 @@ embedding:
 retrieval:
   top_k: 8
   # dense | hybrid (BM25 in Python) | qdrant_hybrid (BM25 in Qdrant; needs index.sparse: true)
-  mode: hybrid
+  mode: qdrant_hybrid
   candidate_k: 15
   # Send the whole articles of the retrieved chunks, in text order.
-  whole_article: false
+  whole_article: true
   use_router: True
   top_chapters: 2
   route_pool: 30
@@ -30,7 +30,7 @@ index:
   persist_dir: ./storage
   collection_name: eu_ai_act
   # Also store BM25 sparse vectors, for retrieval mode qdrant_hybrid.
-  sparse: false
+  sparse: true
 
 
 generation:
