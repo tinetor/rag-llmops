@@ -4,6 +4,10 @@
 #   docker compose --profile cpu up -d     llama.cpp server, no GPU needed
 #   docker compose --profile gpu up -d     vLLM on an NVIDIA GPU
 #   docker compose run --rm ingestion      build the index (PDF in ./data)
+#
+# With the gpu profile, LLM_MODEL picks the model vLLM serves; the app sends
+# the same name. The defaults (fp16, 8192-token context) work on any NVIDIA
+# GPU from a T4 (16 GB, no bfloat16) up; LLM_DTYPE and LLM_MAX_LEN change them.
 
 name: rag-llmops
 
@@ -12,6 +16,8 @@ x-app: &app
   image: ghcr.io/tinetor/rag-llmops:${APP_TAG:-latest}
   environment:
     RAG_CONFIG_OVERLAY: configs/config.docker.yaml
+    RAG_LLM_MODEL: ${LLM_MODEL:-}
+    RAG_WHOLE_ARTICLE: ${WHOLE_ARTICLE:-}
     LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
     LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
     LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
@@ -52,7 +58,7 @@ services:
       - "--port"
       - "8000"
       - "-c"
-      - "4096"
+      - "${LLM_CPU_CTX:-8192}"
     environment:
       LLAMA_CACHE: /models
     volumes:
@@ -70,7 +76,17 @@ services:
   vllm:
     profiles: [gpu]
     image: vllm/vllm-openai:v0.33.0@sha256:d825baf9ce4b1b6bfc5ecc7b79880c7e6748c65a72d697ce3d47607aafa84c6e
-    command: ["--model", "Qwen/Qwen2.5-0.5B-Instruct", "--host", "0.0.0.0", "--port", "8000"]
+    command:
+      - "--model"
+      - "${LLM_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}"
+      - "--max-model-len"
+      - "${LLM_MAX_LEN:-8192}"
+      - "--dtype"
+      - "${LLM_DTYPE:-half}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
     ipc: host
     environment:
       HF_TOKEN: ${HF_TOKEN:-}

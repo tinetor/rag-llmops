@@ -7,12 +7,40 @@
 #   scripts/deploy.sh --boot             restart what is already on this host
 #                                        (used by systemd; no GitHub, no pulls)
 #   SMOKE=1 scripts/deploy.sh [commit]   also ask one question end to end
+#
+# Host settings (not secrets) can live in /etc/rag-llmops.env, read here so
+# that manual runs and systemd behave the same:
+#   PROFILE      cpu (llama.cpp, default) or gpu (vLLM)
+#   SECRETS      ssm (AWS Parameter Store, default) or gcp (Secret Manager)
+#   LLM_MODEL    model served by vLLM, e.g. Qwen/Qwen3-4B-Instruct-2507
+#   LLM_MAX_LEN  vLLM context length (default 8192)
+#   LLM_DTYPE    vLLM weight type (default half: works on every GPU, T4 included)
+#   WHOLE_ARTICLE  send whole articles to the model (default: true on gpu,
+#                false on cpu, where long prompts are slow)
+#
+# On deploy, the index is checked against the configuration and rebuilt when
+# it is missing or outdated (data/ai_act.pdf must be on the host).
+#   AWS_REGION   region of the SSM parameters (default eu-north-1)
 set -euo pipefail
 
 # Everything runs inside main, so bash reads the whole script before running
 # it: checking out another commit replaces this file while it runs.
 main() {
+  if [ -f /etc/rag-llmops.env ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . /etc/rag-llmops.env
+    set +a
+  fi
+
   PROFILE="${PROFILE:-cpu}"
+  SECRETS="${SECRETS:-ssm}"
+
+  # Whole articles make prompts 2-3x longer: right for a GPU, slow on CPU.
+  if [ "$PROFILE" = "cpu" ]; then
+    WHOLE_ARTICLE="${WHOLE_ARTICLE:-false}"
+  fi
+  export WHOLE_ARTICLE="${WHOLE_ARTICLE:-}"
   REGION="${AWS_REGION:-eu-north-1}"
   SMOKE="${SMOKE:-0}"
 
@@ -30,14 +58,30 @@ main() {
     exit 1
   }
 
-  # Secrets live in SSM Parameter Store; the instance role can read them.
+  # Secrets live in the cloud's secret store; the machine's identity can read
+  # them, so nothing secret is written to disk.
+  #   ssm: SSM Parameter Store, /rag-llmops/langfuse/<name>, read by the instance role
+  #   gcp: Secret Manager, rag-llmops-langfuse-<name>, read by the VM service account
   get_param() {
-    aws ssm get-parameter --region "$REGION" --name "/rag-llmops/langfuse/$1" \
-      --with-decryption --query Parameter.Value --output text
+    case "$SECRETS" in
+      ssm)
+        aws ssm get-parameter --region "$REGION" --name "/rag-llmops/langfuse/$1" \
+          --with-decryption --query Parameter.Value --output text
+        ;;
+      gcp)
+        gcloud secrets versions access latest --secret "rag-llmops-langfuse-$1" --quiet
+        ;;
+      *)
+        echo "Unknown SECRETS=$SECRETS (use ssm or gcp)." >&2
+        exit 1
+        ;;
+    esac
   }
-  export LANGFUSE_PUBLIC_KEY="$(get_param public_key)"
-  export LANGFUSE_SECRET_KEY="$(get_param secret_key)"
-  export LANGFUSE_BASE_URL="$(get_param base_url)"
+  # Assigned before export: "export X=$(cmd)" would hide a failed read.
+  LANGFUSE_PUBLIC_KEY="$(get_param public_key)"
+  LANGFUSE_SECRET_KEY="$(get_param secret_key)"
+  LANGFUSE_BASE_URL="$(get_param base_url)"
+  export LANGFUSE_PUBLIC_KEY LANGFUSE_SECRET_KEY LANGFUSE_BASE_URL
 
   # Files (compose.yaml, configs) and images always come from the same commit.
   if [ "$MODE" = "deploy" ]; then
@@ -59,7 +103,33 @@ main() {
   echo "Starting commit $APP_TAG ($MODE)."
   docker compose --profile "$PROFILE" up -d --no-build
 
-  # Readiness: the vector index is available.
+  # The index must match the configuration: build it on a new host, rebuild
+  # it when a setting needs vectors it lacks (e.g. BM25 sparse vectors).
+  # Only on deploy: on boot nothing changed since the last deploy.
+  if [ "$MODE" = "deploy" ]; then
+    state="$(docker compose --profile "$PROFILE" run --rm --no-deps -T app \
+      python -m rag_llmops.index_check 2>/dev/null | tail -n 1)" || state="unknown"
+    echo "Index: $state"
+
+    case "$state" in
+      ok) ;;
+      missing|outdated)
+        if [ ! -f data/ai_act.pdf ]; then
+          show_logs_and_fail "Index is $state and data/ai_act.pdf is not on this host. Copy the PDF to data/ and deploy again."
+        fi
+        echo "Building the index with the images of commit $APP_TAG..."
+        docker compose --profile "$PROFILE" run --rm ingestion \
+          || show_logs_and_fail "Ingestion failed."
+        # The API reads the collection's vector layout at startup.
+        docker compose --profile "$PROFILE" restart app
+        ;;
+      *)
+        show_logs_and_fail "Could not check the index (got: '$state')."
+        ;;
+    esac
+  fi
+
+  # Readiness: the index is available and matches the configuration.
   echo "Waiting for the API to be ready..."
   ready=false
   for _ in $(seq 1 60); do
@@ -69,7 +139,7 @@ main() {
     fi
     sleep 5
   done
-  "$ready" || show_logs_and_fail "Not ready after 5 minutes. Has the ingestion job run?"
+  "$ready" || show_logs_and_fail "Not ready after 5 minutes."
   echo "Ready."
 
   # Optional smoke test: one real question through embedding, retrieval and
@@ -81,12 +151,13 @@ main() {
       -d '{"question": "What is the purpose of this Regulation?"}')" \
       || show_logs_and_fail "Smoke test failed: the API did not answer."
 
+    # The Python code starts at column 0: indentation would be a syntax error.
     python3 -c '
-  import json, sys
-  body = json.load(sys.stdin)
-  assert body["answer"].strip(), "empty answer"
-  assert body["sources"], "no sources"
-  ' <<<"$response" || show_logs_and_fail "Smoke test failed: empty answer or no sources."
+import json, sys
+body = json.load(sys.stdin)
+assert body["answer"].strip(), "empty answer"
+assert body["sources"], "no sources"
+' <<<"$response" || show_logs_and_fail "Smoke test failed: empty answer or no sources."
     echo "Smoke test passed."
   fi
 }

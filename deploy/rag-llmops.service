@@ -13,7 +13,7 @@ RemainAfterExit=yes
 User=ec2-user
 WorkingDirectory=/home/ec2-user/rag-llmops
 ExecStart=/home/ec2-user/rag-llmops/scripts/deploy.sh --boot
-ExecStop=/usr/bin/docker compose --profile cpu stop
+ExecStop=/usr/bin/docker compose --profile cpu --profile gpu stop
 TimeoutStartSec=900
 
 [Install]

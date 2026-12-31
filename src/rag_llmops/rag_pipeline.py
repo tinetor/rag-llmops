@@ -3,6 +3,7 @@
 from langfuse import get_client as get_langfuse_client
 
 from rag_llmops.config import load_config
+from rag_llmops.index_check import index_state
 from rag_llmops.retrieval import resolve_qdrant_location
 from rag_llmops.embeddings import load_embedding_model
 from rag_llmops.generation import generate_answer
@@ -80,11 +81,15 @@ def answer(components: dict, question: str) -> dict:
 
 
 def is_ready(components: dict) -> bool:
-    """True when the Qdrant collection is reachable (False during re-ingestion)."""
-    index_config = components["config"]["index"]
+    """True when the index exists and has what retrieval needs.
+
+    False during re-ingestion, and when the configuration needs BM25 sparse
+    vectors that the collection lacks (see index_check).
+    """
+    config = components["config"]
     try:
-        client = get_qdrant_client(resolve_qdrant_location(index_config))
-        return client.collection_exists(index_config["collection_name"])
+        client = get_qdrant_client(resolve_qdrant_location(config["index"]))
+        return index_state(config, client) == "ok"
     except Exception:
         return False
 
