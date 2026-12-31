@@ -6,8 +6,8 @@
 #   docker compose run --rm ingestion      build the index (PDF in ./data)
 #
 # With the gpu profile, LLM_MODEL picks the model vLLM serves; the app sends
-# the same name. LLM_MAX_LEN caps the context so the KV cache fits the GPU.
-# LLM_DTYPE=half is needed on GPUs without bfloat16 (T4).
+# the same name. The defaults (fp16, 8192-token context) work on any NVIDIA
+# GPU from a T4 (16 GB, no bfloat16) up; LLM_DTYPE and LLM_MAX_LEN change them.
 
 name: rag-llmops
 
@@ -17,6 +17,7 @@ x-app: &app
   environment:
     RAG_CONFIG_OVERLAY: configs/config.docker.yaml
     RAG_LLM_MODEL: ${LLM_MODEL:-}
+    RAG_WHOLE_ARTICLE: ${WHOLE_ARTICLE:-}
     LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
     LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
     LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
@@ -57,7 +58,7 @@ services:
       - "--port"
       - "8000"
       - "-c"
-      - "4096"
+      - "${LLM_CPU_CTX:-8192}"
     environment:
       LLAMA_CACHE: /models
     volumes:
@@ -79,9 +80,9 @@ services:
       - "--model"
       - "${LLM_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}"
       - "--max-model-len"
-      - "${LLM_MAX_LEN:-16384}"
+      - "${LLM_MAX_LEN:-8192}"
       - "--dtype"
-      - "${LLM_DTYPE:-auto}"
+      - "${LLM_DTYPE:-half}"
       - "--host"
       - "0.0.0.0"
       - "--port"

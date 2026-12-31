@@ -115,9 +115,16 @@ The interactive API docs are at http://localhost:8080/docs.
 
 On a machine with an NVIDIA GPU, use `--profile gpu` to serve the LLM with vLLM instead of llama.cpp. `LLM_MODEL` chooses the model vLLM serves (the app sends the same name), for example `LLM_MODEL=Qwen/Qwen3-4B-Instruct-2507 docker compose --profile gpu up -d`.
 
-## Deployment on AWS
+## Deployment
 
-The same stack also runs on Google Cloud with a GPU (vLLM, Secret Manager, IAP): see [docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md). `scripts/deploy.sh` serves both; `SECRETS` and `PROFILE` in `/etc/rag-llmops.env` select the cloud's secret store and the model server.
+The stack runs on any Linux host with Docker. Two settings in `/etc/rag-llmops.env` adapt it to the host, and everything else follows from them:
+
+| Setting | Values |
+|---|---|
+| `PROFILE` | `cpu` (default): llama.cpp · `gpu`: vLLM, with `LLM_MODEL` naming the model |
+| `SECRETS` | `ssm` (default): AWS Parameter Store · `gcp`: Google Secret Manager |
+
+The project runs on AWS EC2 (CPU), and [docs/DEPLOY_GCP.md](docs/DEPLOY_GCP.md) sets it up on Google Cloud with a GPU. The sections below use AWS for the examples.
 
 ### Delivery
 
@@ -125,12 +132,13 @@ The same stack also runs on Google Cloud with a GPU (vLLM, Secret Manager, IAP):
 flowchart LR
     Push[git push to main] --> CI[GitHub Actions<br/>tests, build, size budget]
     CI --> GHCR[(GHCR<br/>images tagged by commit)]
-    GHCR --> Deploy[deploy.sh on EC2<br/>pull, up, wait for /ready]
+    GHCR --> Deploy[deploy.sh on the host<br/>pull, up, index, wait for /ready]
     Boot[Instance boot] -->|systemd| Deploy
 ```
 
 - **CI** runs the unit tests, the UI tests and the image checks (the app must import inside the image, and the image must stay under 1 GB). Only if all of them pass, the API and UI images are pushed to GHCR, tagged with the commit SHA and `latest`.
-- **`scripts/deploy.sh`** reads the secrets from Parameter Store, pulls the images, starts the stack and waits until `/ready` succeeds. It never builds on the server.
+- **`scripts/deploy.sh`** reads the secrets from the cloud's secret store, pulls the images, starts the stack, checks the index against the configuration and rebuilds it when it is missing or outdated (for example after enabling BM25 sparse vectors), then waits until `/ready` succeeds. It never builds images on the server.
+- **One script for CPU and GPU hosts.** `PROFILE` picks llama.cpp (`cpu`) or vLLM (`gpu`). On CPU, whole articles are off by default (`WHOLE_ARTICLE=false`): they make prompts 2-3 times longer, which a small CPU model answers slowly.
 - **A systemd unit** runs the same script when the instance boots, so starting the instance is enough to bring the service up.
 
 ### Operations
@@ -140,14 +148,21 @@ flowchart LR
 | Deploy the latest image | `./scripts/deploy.sh` |
 | Deploy or roll back to a commit | `./scripts/deploy.sh <commit-sha>` |
 | Deploy and ask one question end to end | `SMOKE=1 ./scripts/deploy.sh` |
-| Rebuild the index | `APP_TAG=$(git rev-parse HEAD) docker compose run --rm ingestion` (without `APP_TAG`, Compose uses the `latest` image, which can be older than the deployed commit) |
-| Open the UI from a laptop | `aws ssm start-session --target <instance-id> --document-name AWS-StartPortForwardingSession --parameters "portNumber=7860,localPortNumber=7860"` |
+| Rebuild the index by hand | `APP_TAG=$(git rev-parse HEAD) docker compose run --rm ingestion` (the deploy does it when needed; without `APP_TAG`, Compose uses the `latest` image, which can be older than the deployed commit) |
+| Open the UI from a laptop (AWS) | `aws ssm start-session --target <instance-id> --document-name AWS-StartPortForwardingSession --parameters "portNumber=7860,localPortNumber=7860"` |
+| Open the UI from a laptop (Google Cloud) | `gcloud compute ssh <vm> --zone <zone> --tunnel-through-iap -- -N -L 7860:localhost:7860` |
+
+### Adding a GPU to the AWS instance
+
+1. Request the EC2 quota *Running On-Demand G and VT instances* (4 vCPUs is one `g4dn.xlarge`, with an NVIDIA T4).
+2. Stop the instance, change its type to `g4dn.xlarge`, start it, and install the NVIDIA driver and the NVIDIA Container Toolkit (or start from an AWS Deep Learning AMI, which has both).
+3. Create `/etc/rag-llmops.env` with `PROFILE=gpu` and `LLM_MODEL=Qwen/Qwen3-4B-Instruct-2507`, then run `./scripts/deploy.sh`. The vLLM defaults (fp16, 8,192-token context) fit a T4.
 
 ### Security
 
-- **Secrets** (Langfuse keys) live in SSM Parameter Store as SecureString and are read at deploy time by the instance role. Nothing secret is stored in the repository or on disk.
-- **The instance role** can read only this project's parameters, plus what Session Manager needs.
-- **No application port is exposed.** The API and the UI bind to `127.0.0.1` and are reached through a Session Manager port-forwarding session, which needs no inbound rule.
+- **Secrets** (Langfuse keys) live in the cloud's secret store (SSM Parameter Store as SecureString, or Google Secret Manager) and are read at deploy time with the machine's own identity. Nothing secret is stored in the repository or on disk.
+- **The machine's identity** (the instance role, or the VM service account) can read only this project's secrets, plus what remote access needs.
+- **No application port is exposed.** The API and the UI bind to `127.0.0.1` and are reached through a tunnel (Session Manager on AWS, SSH through IAP on Google Cloud), which needs no public application port.
 - **Containers run as a non-root user**, and the API image contains only runtime dependencies.
 
 ## Design decisions

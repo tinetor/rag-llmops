@@ -152,9 +152,8 @@ sudo cp ~/rag-llmops/deploy/rag-llmops.env.gcp-example /etc/rag-llmops.env
 mkdir -p ~/rag-llmops/data
 ```
 
-`/etc/rag-llmops.env` holds the host settings (not secrets): `PROFILE=gpu`, `SECRETS=gcp`,
-`LLM_MODEL` (the model vLLM serves; the app sends the same name), `LLM_MAX_LEN` and `LLM_DTYPE`
-(`half` on a T4, which has no bfloat16).
+`/etc/rag-llmops.env` holds the host settings (not secrets): `PROFILE=gpu`, `SECRETS=gcp` and
+`LLM_MODEL` (the model vLLM serves; the app sends the same name).
 
 **[laptop]** Copy the regulation PDF:
 
@@ -172,16 +171,9 @@ cd ~/rag-llmops
 ```
 
 The first run downloads the images and the model weights (vLLM can take several minutes before
-it reports healthy). It ends with "Not ready after 5 minutes. Has the ingestion job run?": the
-index does not exist yet. Build it with the images of the commit that is running:
-
-```bash
-APP_TAG=$(git rev-parse HEAD) docker compose run --rm ingestion
-./scripts/deploy.sh
-```
-
-`APP_TAG` matters: without it, Compose uses the `latest` image, which can be older than the
-commit that is checked out.
+it reports healthy). The script then finds no index ("Index: missing"), builds it from
+`data/ai_act.pdf` with the images of the commit that is running, restarts the API and waits
+until it is ready. Later deploys rebuild the index only when the configuration needs it.
 
 Optional end-to-end check (one real question):
 
@@ -236,11 +228,13 @@ Then open http://localhost:7860. Use `-L 8080:localhost:8080` for the API.
 [EVALUATION.md](EVALUATION.md)): 0.71 on the v2 dataset against 0.78 for Claude Haiku, in fp16
 on one T4 in Colab.
 
-- `LLM_MAX_LEN=8192` caps the context so vLLM's KV cache fits the T4's 16 GB next to the 8 GB of
-  weights. Prompts with whole articles are about 4,000 tokens. The model supports much longer
-  contexts, which vLLM would otherwise try to reserve memory for.
-- `LLM_DTYPE=half`: the T4 has no bfloat16, the format the weights ship in.
+The vLLM defaults fit any GPU from a T4 up:
+
+- a context of 8,192 tokens (`LLM_MAX_LEN`), so the KV cache fits the T4's 16 GB next to the 8 GB
+  of weights. Prompts with whole articles are about 4,000 tokens. The model supports much longer
+  contexts, which vLLM would otherwise try to reserve memory for;
+- fp16 weights (`LLM_DTYPE=half`), because the T4 has no bfloat16, the format the weights ship in.
 
 **On an L4 instead** (`g2-standard-4`, 24 GB, faster, more expensive): request the `NVIDIA L4 GPUs`
-quota, create the VM with `--machine-type g2-standard-4` and no `--accelerator` flag (the GPU comes
-with the machine type), and set `LLM_MAX_LEN=16384`, `LLM_DTYPE=auto`.
+quota and create the VM with `--machine-type g2-standard-4` and no `--accelerator` flag (the GPU
+comes with the machine type). The same settings work; `LLM_MAX_LEN=16384` uses the extra memory.

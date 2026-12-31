@@ -54,3 +54,17 @@ def test_empty_llm_model_env_keeps_the_config(monkeypatch):
     monkeypatch.setenv("RAG_LLM_MODEL", "")
     monkeypatch.delenv("RAG_CONFIG_OVERLAY", raising=False)
     assert load_config()["generation"]["model_name"] == "Qwen/Qwen2.5-0.5B-Instruct"
+
+
+def test_whole_article_env_overrides_the_config(monkeypatch):
+    monkeypatch.delenv("RAG_CONFIG_OVERLAY", raising=False)
+    monkeypatch.setenv("RAG_WHOLE_ARTICLE", "false")
+    assert load_config()["retrieval"]["whole_article"] is False
+    monkeypatch.setenv("RAG_WHOLE_ARTICLE", "true")
+    assert load_config()["retrieval"]["whole_article"] is True
+
+
+def test_empty_whole_article_env_keeps_the_config(monkeypatch):
+    monkeypatch.delenv("RAG_CONFIG_OVERLAY", raising=False)
+    monkeypatch.setenv("RAG_WHOLE_ARTICLE", "")
+    assert load_config()["retrieval"]["whole_article"] is True
