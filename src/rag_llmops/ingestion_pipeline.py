@@ -27,6 +27,7 @@ def run_ingestion(config_path="configs/config.yaml"):
         embed_model=load_embedding_model(config["embedding"]),
         qdrant_location=resolve_qdrant_location(config["index"]),
         collection_name=config["index"]["collection_name"],
+        sparse=config["index"].get("sparse", False),
     )
 
     return index, nodes
