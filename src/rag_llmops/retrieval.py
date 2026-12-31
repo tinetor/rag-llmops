@@ -12,7 +12,8 @@ from rag_llmops.embeddings import load_embedding_model
 from llama_index.core import Settings, VectorStoreIndex
 from llama_index.core.llms import MockLLM
 from llama_index.core.retrievers import QueryFusionRetriever
-from llama_index.core.schema import TextNode
+from llama_index.core.schema import NodeWithScore, TextNode
+from llama_index.core.vector_stores.utils import metadata_dict_to_node
 from llama_index.core.vector_stores import (
     FilterOperator,
     MetadataFilter,
@@ -20,6 +21,12 @@ from llama_index.core.vector_stores import (
 )
 from llama_index.retrievers.bm25 import BM25Retriever
 from llama_index.vector_stores.qdrant import QdrantVectorStore
+from llama_index.vector_stores.qdrant.base import (
+    DEFAULT_DENSE_VECTOR_NAME,
+    DEFAULT_SPARSE_VECTOR_NAME,
+)
+
+from rag_llmops import sparse as bm25
 
 
 # ---------------------------------------------------------------------------
@@ -193,6 +200,66 @@ def load_nodes(
     return nodes
 
 
+def has_sparse_vectors(client: QdrantClient, collection_name: str) -> bool:
+    config = client.get_collection(collection_name).config.params
+    return DEFAULT_SPARSE_VECTOR_NAME in (config.sparse_vectors or {})
+
+
+class QdrantHybridRetriever:
+    """Dense + BM25 in one Qdrant query, fused by Qdrant with RRF.
+
+    Needs a collection built with sparse vectors (index.sparse: true). Same
+    interface as LlamaIndex retrievers: retrieve(query) -> [NodeWithScore].
+    """
+
+    def __init__(self, client, collection_name, embed_model, k, candidate_k,
+                 chapters=None):
+        self.client = client
+        self.collection_name = collection_name
+        self.embed_model = embed_model
+        self.k = k
+        self.pool = max(candidate_k, k)
+        self.filter = (
+            models.Filter(must=[models.FieldCondition(
+                key="chapter", match=models.MatchAny(any=chapters),
+            )])
+            if chapters else None
+        )
+
+    def retrieve(self, query: str) -> list[NodeWithScore]:
+        prefetch = [models.Prefetch(
+            query=self.embed_model.get_query_embedding(query),
+            using=DEFAULT_DENSE_VECTOR_NAME,
+            filter=self.filter,
+            limit=self.pool,
+        )]
+
+        indices, values = bm25.encode_query(query)
+        if indices:  # a query made only of stopwords has no sparse terms
+            prefetch.append(models.Prefetch(
+                query=models.SparseVector(indices=indices, values=values),
+                using=DEFAULT_SPARSE_VECTOR_NAME,
+                filter=self.filter,
+                limit=self.pool,
+            ))
+
+        response = self.client.query_points(
+            collection_name=self.collection_name,
+            prefetch=prefetch,
+            query=models.FusionQuery(fusion=models.Fusion.RRF),
+            limit=self.k,
+            with_payload=True,
+        )
+
+        return [
+            NodeWithScore(
+                node=metadata_dict_to_node(point.payload, text=point.payload.get("text")),
+                score=point.score,
+            )
+            for point in response.points
+        ]
+
+
 def build_retriever(
     index: VectorStoreIndex,
     qdrant_location: str,
@@ -202,12 +269,37 @@ def build_retriever(
     candidate_k: int,
     chapter: str | list[str] | None = None,
 ):
-    """Build dense or hybrid retrieval, optionally filtering by chapter."""
-    if mode not in ("dense", "hybrid"):
-        raise ValueError("mode must be either 'dense' or 'hybrid'.")
+    """Build retrieval, optionally filtering by chapter.
+
+    dense          vector search only
+    hybrid         vector search + BM25 built in Python from the chapters'
+                   chunks on every call, fused with RRF
+    qdrant_hybrid  vector search + BM25 sparse vectors, both run and fused
+                   (RRF) inside Qdrant; needs index.sparse: true at ingestion
+    """
+    if mode not in ("dense", "hybrid", "qdrant_hybrid"):
+        raise ValueError(
+            "mode must be 'dense', 'hybrid' or 'qdrant_hybrid'."
+        )
 
     chapters = normalize_chapters(chapter)
     filters = build_filters(chapters)
+
+    if mode == "qdrant_hybrid":
+        client = get_client(qdrant_location)
+        if not has_sparse_vectors(client, collection_name):
+            raise ValueError(
+                f"Collection '{collection_name}' has no sparse vectors. "
+                "Set index.sparse: true and run the ingestion job again."
+            )
+        return QdrantHybridRetriever(
+            client=client,
+            collection_name=collection_name,
+            embed_model=index._embed_model,
+            k=k,
+            candidate_k=candidate_k,
+            chapters=chapters,
+        )
 
     if mode == "dense":
         return index.as_retriever(
@@ -385,7 +477,7 @@ def main():
     )
     parser.add_argument(
         "--mode",
-        choices=["dense", "hybrid"],
+        choices=["dense", "hybrid", "qdrant_hybrid"],
         default=None,
     )
     parser.add_argument(

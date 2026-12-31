@@ -68,6 +68,8 @@ Each hypothesis is tested against the golden set as a Langfuse dataset experimen
 
 **Trade-offs.** More work per query. RRF scores are small by construction and only express rank, so the score shown with each source should not be read as a relevance measure.
 
+**Where BM25 runs.** With `mode: hybrid`, the BM25 index is built in Python from the chunks of the routed chapters on every query, and its statistics (IDF) cover only those chapters. With `mode: qdrant_hybrid` (requires `index.sparse: true` at ingestion), each chunk is stored with a BM25 sparse vector next to its dense vector; Qdrant runs both searches with the chapter filter and fuses them with RRF in one query, and IDF covers the whole collection. Nothing is rebuilt per query. The sparse vectors use the same stopwords and English stemmer as the Python BM25 (`src/rag_llmops/sparse.py`).
+
 ### Chapter router
 
 **Problem.** Chapters cover distinct subjects. A search over the whole regulation can return passages that are semantically close to the question but come from an unrelated part of it.

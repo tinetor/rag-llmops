@@ -21,6 +21,7 @@ dependencies = [
   "llama-index-readers-file",
   "pypdf",
   "llama-index-retrievers-bm25",
+  "PyStemmer",                                         # stemming for BM25 sparse vectors (sparse.py)
   "llama-index-vector-stores-qdrant",
   "llama-index-embeddings-text-embeddings-inference",  # client for TEI
   "nltk==3.9.3",                                       # kept pinned as before

@@ -160,6 +160,7 @@ def main():
                 "Evaluate whether expected articles appear in retrieved "
                 "chunks. Chapter routing is "
                 f"{'enabled' if args.route else 'disabled'}. "
+                f"Mode: {mode}. "
                 f"Dataset: {args.dataset}."
             ),
             task=retrieval_task,
