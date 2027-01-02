@@ -142,24 +142,18 @@ Log out and in again (for the `docker` group), then check that a container sees 
 docker run --rm --gpus all ubuntu nvidia-smi
 ```
 
-## 7. Code, settings and the PDF
+## 7. Code and settings
 
 **[VM]**
 
 ```bash
 git clone https://github.com/tinetor/rag-llmops.git ~/rag-llmops
 sudo cp ~/rag-llmops/deploy/rag-llmops.env.gcp-example /etc/rag-llmops.env
-mkdir -p ~/rag-llmops/data
 ```
 
 `/etc/rag-llmops.env` holds the host settings (not secrets): `PROFILE=gpu`, `SECRETS=gcp` and
-`LLM_MODEL` (the model vLLM serves; the app sends the same name).
-
-**[laptop]** Copy the regulation PDF:
-
-```bash
-gcloud compute scp ai_act.pdf rag-llmops:~/rag-llmops/data/ai_act.pdf --zone ZONE --tunnel-through-iap
-```
+`LLM_MODEL` (the model vLLM serves; the app sends the same name). The regulation PDF comes
+with the repository, in `data/ai_act.pdf`.
 
 ## 8. First deploy and the index
 
@@ -171,9 +165,9 @@ cd ~/rag-llmops
 ```
 
 The first run downloads the images and the model weights (vLLM can take several minutes before
-it reports healthy). The script then finds no index ("Index: missing"), builds it from
-`data/ai_act.pdf` with the images of the commit that is running, restarts the API and waits
-until it is ready. Later deploys rebuild the index only when the configuration needs it.
+it reports healthy). Before starting the API, the script finds no index ("Index: missing"), builds it
+from `data/ai_act.pdf` with the images of the commit that is running, then starts the API and
+waits until it is ready. Later deploys rebuild the index only when the configuration needs it.
 
 Optional end-to-end check (one real question):
 

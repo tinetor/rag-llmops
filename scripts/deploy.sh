@@ -19,7 +19,7 @@
 #                false on cpu, where long prompts are slow)
 #
 # On deploy, the index is checked against the configuration and rebuilt when
-# it is missing or outdated (data/ai_act.pdf must be on the host).
+# it is missing or outdated (from data/ai_act.pdf, which is in the repository).
 #   AWS_REGION   region of the SSM parameters (default eu-north-1)
 set -euo pipefail
 
@@ -101,12 +101,15 @@ main() {
   fi
 
   echo "Starting commit $APP_TAG ($MODE)."
-  docker compose --profile "$PROFILE" up -d --no-build
 
   # The index must match the configuration: build it on a new host, rebuild
   # it when a setting needs vectors it lacks (e.g. BM25 sparse vectors).
+  # The API cannot start without it, so this runs before the API starts.
   # Only on deploy: on boot nothing changed since the last deploy.
   if [ "$MODE" = "deploy" ]; then
+    docker compose --profile "$PROFILE" up -d --no-build --wait qdrant tei \
+      || show_logs_and_fail "Qdrant or TEI did not start."
+
     state="$(docker compose --profile "$PROFILE" run --rm --no-deps -T app \
       python -m rag_llmops.index_check 2>/dev/null | tail -n 1)" || state="unknown"
     echo "Index: $state"
@@ -115,19 +118,22 @@ main() {
       ok) ;;
       missing|outdated)
         if [ ! -f data/ai_act.pdf ]; then
-          show_logs_and_fail "Index is $state and data/ai_act.pdf is not on this host. Copy the PDF to data/ and deploy again."
+          show_logs_and_fail "Index is $state and data/ai_act.pdf is not on this host."
         fi
+        # A running API keeps the old collection's layout: stop it first.
+        docker compose --profile "$PROFILE" stop app ui
         echo "Building the index with the images of commit $APP_TAG..."
         docker compose --profile "$PROFILE" run --rm ingestion \
           || show_logs_and_fail "Ingestion failed."
-        # The API reads the collection's vector layout at startup.
-        docker compose --profile "$PROFILE" restart app
         ;;
       *)
         show_logs_and_fail "Could not check the index (got: '$state')."
         ;;
     esac
   fi
+
+  docker compose --profile "$PROFILE" up -d --no-build \
+    || show_logs_and_fail "The containers did not start."
 
   # Readiness: the index is available and matches the configuration.
   echo "Waiting for the API to be ready..."
